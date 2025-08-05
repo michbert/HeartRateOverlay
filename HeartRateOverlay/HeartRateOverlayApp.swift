@@ -55,7 +55,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create a menu bar status item
         setupStatusItem()
-
+        
         // Bind heart rate to status item title
         bindStatusItemToHeartRate()
     }
@@ -72,41 +72,137 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         
         let menu = NSMenu()
+        
+        // Status line item shows current connection state text (Initializing, Scanning, Connecting, Connected, Disconnected)
+        let statusItemLine = NSMenuItem(title: viewModel.connectionState, action: nil, keyEquivalent: "")
+        statusItemLine.isEnabled = false
+        menu.addItem(statusItemLine)
+        
+        // Connect to Device submenu (populated dynamically)
+        let connectMenuItem = NSMenuItem(title: "Connect to Device", action: nil, keyEquivalent: "")
+        let devicesSubmenu = NSMenu(title: "Devices")
+        connectMenuItem.submenu = devicesSubmenu
+        menu.addItem(connectMenuItem)
+        
+        // Rescan and Disconnect actions
+        let rescanItem = NSMenuItem(title: "Rescan Devices", action: #selector(rescanDevices), keyEquivalent: "r")
+        let disconnectItem = NSMenuItem(title: "Disconnect", action: #selector(disconnectDevice), keyEquivalent: "")
+        disconnectItem.isEnabled = false // disabled by default until connected
+        menu.addItem(rescanItem)
+        menu.addItem(disconnectItem)
+        
         // Toggle overlay visibility
+        menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Toggle Overlay", action: #selector(toggleOverlay), keyEquivalent: "t"))
+        
         // Quit
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q"))
         
         menu.items.forEach { $0.target = self }
         item.menu = menu
-    }
-    
-    private func bindStatusItemToHeartRate() {
-        viewModel.$heartRate
+        
+        // Start scanning for initial population
+        viewModel.startScanning()
+        
+        // Observe changes to refresh the devices submenu and enable state of Disconnect
+        observeDiscoveredPeripherals(devicesMenu: devicesSubmenu)
+        
+        // Enable/disable Disconnect based on explicit connection presence
+        viewModel.$isConnected
             .receive(on: RunLoop.main)
-            .sink { [weak self] hr in
-                guard let button = self?.statusItem?.button else { return }
-                if hr > 0 {
-                    button.title = " \(hr)"
-                } else {
-                    button.title = " —"
-                }
+            .sink { isConnected in
+                disconnectItem.isEnabled = isConnected
+            }
+            .store(in: &cancellables)
+        
+        // Keep the status line updated to reflect current connection state
+        viewModel.$connectionState
+            .receive(on: RunLoop.main)
+            .sink { state in
+                statusItemLine.title = state
             }
             .store(in: &cancellables)
     }
-    
-    @objc private func toggleOverlay() {
-        if window.isVisible {
-            window.orderOut(nil)
-        } else {
-            NSApp.activate(ignoringOtherApps: true)
-            window.orderFrontRegardless()
-            window.level = .statusBar
-        }
-    }
-    
-    @objc private func quitApp() {
-        NSApp.terminate(nil)
-    }
-}
+     
+     private func bindStatusItemToHeartRate() {
+         // Ensure menubar uses the same state as overlay by reacting to both HR value and connection flag
+         viewModel.$heartRate
+             .combineLatest(viewModel.$isConnected)
+             .receive(on: RunLoop.main)
+             .sink { [weak self] _, _ in
+                 guard let self = self, let button = self.statusItem?.button else { return }
+                 button.title = " \(self.viewModel.displayHeartRateText)"
+             }
+             .store(in: &cancellables)
+     }
+     
+     // MARK: - Devices submenu handling
+     
+     private func observeDiscoveredPeripherals(devicesMenu: NSMenu) {
+         viewModel.$devices
+             .receive(on: RunLoop.main)
+             .sink { [weak self] _ in
+                 self?.rebuildDevicesMenu(devicesMenu)
+             }
+             .store(in: &cancellables)
+         
+         viewModel.$connectedDeviceID
+             .receive(on: RunLoop.main)
+             .sink { [weak self] _ in
+                 self?.rebuildDevicesMenu(devicesMenu)
+             }
+             .store(in: &cancellables)
+     }
+     
+     private func rebuildDevicesMenu(_ devicesMenu: NSMenu) {
+         devicesMenu.removeAllItems()
+         for device in viewModel.devices {
+             let title = (device.name?.isEmpty == false) ? device.name! : device.identifier.uuidString
+             let item = NSMenuItem(title: title, action: #selector(connectToSelectedDevice(_:)), keyEquivalent: "")
+             item.representedObject = device.identifier.uuidString
+             item.target = self
+             if viewModel.connectedDeviceID == device.identifier.uuidString {
+                 item.state = .on
+             }
+             devicesMenu.addItem(item)
+         }
+         if viewModel.devices.isEmpty {
+             let empty = NSMenuItem(title: "No devices found", action: nil, keyEquivalent: "")
+             empty.isEnabled = false
+             devicesMenu.addItem(empty)
+         }
+         // Defensive: ensure Disconnect remains disabled when not connected even after menu rebuilds
+         if let menu = statusItem?.menu,
+            let disconnect = menu.items.first(where: { $0.action == #selector(disconnectDevice) }) {
+             disconnect.isEnabled = viewModel.isConnected
+         }
+     }
+     
+     @objc private func connectToSelectedDevice(_ sender: NSMenuItem) {
+         guard let idStr = sender.representedObject as? String else { return }
+         viewModel.connectToDevice(uuidString: idStr)
+     }
+     
+     @objc private func rescanDevices() {
+         viewModel.startScanning()
+     }
+     
+     @objc private func disconnectDevice() {
+         viewModel.disconnect()
+     }
+     
+     @objc private func toggleOverlay() {
+         if window.isVisible {
+             window.orderOut(nil)
+         } else {
+             NSApp.activate(ignoringOtherApps: true)
+             window.orderFrontRegardless()
+             window.level = .statusBar
+         }
+     }
+     
+     @objc private func quitApp() {
+         NSApp.terminate(nil)
+     }
+ }

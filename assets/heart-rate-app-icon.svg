@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HeartRateOverlay macOS App Icon - SVG master (1024x1024 artboard) -->
+<!-- Designed to align with Apple macOS HIG: simple geometry, strong contrast, scalable -->
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>HeartRateOverlay App Icon</title>
+  <desc>Rounded squircle background with white heart and red ECG waveform, subtle gradient and ring for depth.</desc>
+
+  <defs>
+    <!-- Background gradient -->
+    <linearGradient id="bg" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF6B6B"/>
+      <stop offset="1" stop-color="#C44D7E"/>
+    </linearGradient>
+
+    <!-- Soft top-left sheen -->
+    <radialGradient id="sheen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(320 192) rotate(45) scale(640 480)">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Inner ring gradient for subtle depth -->
+    <linearGradient id="ring" x1="512" y1="128" x2="512" y2="896" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.2"/>
+    </linearGradient>
+
+    <!-- Clip for inner stroke alignment -->
+    <clipPath id="clip">
+      <rect x="64" y="64" width="896" height="896" rx="228" ry="228"/>
+    </clipPath>
+  </defs>
+
+  <!-- Base rounded rectangle (macOS squircle-like corner radii) -->
+  <rect x="64" y="64" width="896" height="896" rx="228" ry="228" fill="url(#bg)"/>
+
+  <!-- Subtle highlight sheen -->
+  <rect x="64" y="64" width="896" height="896" rx="228" ry="228" fill="url(#sheen)"/>
+
+  <!-- Inner ring for depth -->
+  <g clip-path="url(#clip)">
+    <rect x="96" y="96" width="832" height="832" rx="208" ry="208" fill="none" stroke="url(#ring)" stroke-width="8"/>
+  </g>
+
+  <!-- Heart + ECG symbol -->
+  <g transform="translate(0, 8)">
+    <!-- Heart base -->
+    <path d="
+      M512 756
+      C 470 716, 386 649, 334 594
+      C 248 504, 248 376, 332 308
+      C 381 268, 462 268, 512 322
+      C 562 268, 643 268, 692 308
+      C 776 376, 776 504, 690 594
+      C 638 649, 554 716, 512 756 Z
+    " fill="#FFFFFF" fill-opacity="0.95"/>
+
+    <!-- ECG waveform -->
+    <path d="
+      M 272 520
+      L 384 520
+      L 420 448
+      L 464 592
+      L 512 424
+      L 560 616
+      L 604 520
+      L 752 520
+    "
+      fill="none"
+      stroke="#E63946"
+      stroke-width="32"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      opacity="0.95"
+    />
+
+    <!-- Subtle inner sheen on heart -->
+    <path d="
+      M512 756
+      C 470 716, 386 649, 334 594
+      C 248 504, 248 376, 332 308
+      C 381 268, 462 268, 512 322
+      C 562 268, 643 268, 692 308
+      C 776 376, 776 504, 690 594
+      C 638 649, 554 716, 512 756 Z
+    " fill="url(#sheen)" opacity="0.35"/>
+  </g>
+
+  <!-- Optional guides (commented) -->
+  <!--
+  <rect x="128" y="128" width="768" height="768" rx="188" ry="188" fill="none" stroke="#FFFFFF" stroke-opacity="0.15" stroke-dasharray="8 8"/>
+  <rect x="192" y="192" width="640" height="640" rx="160" ry="160" fill="none" stroke="#FFFFFF" stroke-opacity="0.15" stroke-dasharray="8 8"/>
+  -->
+</svg>

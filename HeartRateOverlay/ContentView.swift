@@ -2,7 +2,8 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var viewModel = HeartRateViewModel()
+    // Use the shared ViewModel injected from AppDelegate to keep overlay and menubar in sync
+    @EnvironmentObject private var viewModel: HeartRateViewModel
     
     // User-adjustable scale for the whole overlay (fonts, padding, etc.)
     @State private var overlayScale: CGFloat = 1.0
@@ -39,8 +40,8 @@ struct ContentView: View {
                 .foregroundColor(.white.opacity(0.9))
             
             HStack(alignment: .firstTextBaseline, spacing: hSpacing) {
-                // Heart rate digits
-                Text("\(viewModel.heartRate)")
+                // Heart rate display: show "—" when not connected or when value is 0
+                Text(viewModel.displayHeartRateText)
                     .font(.system(size: numberFont, weight: .bold, design: .default))
                     .monospacedDigit()
                     .foregroundColor(.white)
@@ -163,5 +164,6 @@ private extension Comparable {
 struct ContentView_Previews: PreviewProvider {
     static var previews: some View {
         ContentView()
+            .environmentObject(HeartRateViewModel())
     }
 }
