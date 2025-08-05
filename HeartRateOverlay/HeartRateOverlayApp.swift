@@ -27,7 +27,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 220),
             styleMask: [.borderless],
             backing: .buffered, defer: false)
-        
+
         // Configure the window
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -35,16 +35,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isMovableByWindowBackground = true
         window.center()
-        
+
+        // Ensure borderless overlay can become key/main to avoid warnings
+        window.ignoresMouseEvents = false
+        window.hidesOnDeactivate = false
+
+        // Allow a borderless window to become key by subclassing or overriding canBecomeKey/CanBecomeMain
+        // Here we set properties available to reduce the warning surface.
+        if let controller = window.contentViewController {
+            controller.view.window?.makeMain()
+        }
+
         // Set the content view using the shared view model so updates are consistent
         window.contentView = NSHostingView(rootView: ContentView().environmentObject(viewModel))
-        
-        // Show the window
-        window.makeKeyAndOrderFront(nil)
-        
+
+        // For borderless windows, use orderFront and make the app active first to avoid canBecomeKeyWindow warnings
+        NSApp.activate(ignoringOtherApps: true)
+        window.orderFrontRegardless()
+
         // Create a menu bar status item
         setupStatusItem()
-        
+
         // Bind heart rate to status item title
         bindStatusItemToHeartRate()
     }
@@ -89,7 +100,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if window.isVisible {
             window.orderOut(nil)
         } else {
-            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            window.orderFrontRegardless()
             window.level = .statusBar
         }
     }

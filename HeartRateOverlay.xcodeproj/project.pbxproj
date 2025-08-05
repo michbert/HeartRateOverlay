@@ -111,6 +111,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				/* Ensure Info.plist is NOT copied as a resource; keep this list empty or only include real resources */
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
