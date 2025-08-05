@@ -17,8 +17,13 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
 
     @Published var heartRate: Int = 0
     @Published var connectionState: String = "Initializing..."
-
+    
     private var pendingConnectIdentifier: UUID?
+    // Track if the last disconnect was user initiated to avoid auto-reconnect in that case
+    private var userInitiatedDisconnect: Bool = false
+    // Simple exponential backoff for reconnect attempts
+    private var reconnectAttempt: Int = 0
+    private var reconnectWorkItem: DispatchWorkItem?
 
     override init() {
         super.init()
@@ -31,7 +36,7 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         guard centralManager.state == .poweredOn else { return }
         discoveredPeripherals.removeAll()
         centralManager.scanForPeripherals(withServices: [CBUUID(string: "180D")], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-        connectionState = "Scanning for Heart Rate Monitor..."
+        connectionState = reconnectAttempt > 0 ? "Reconnecting… Scanning for Heart Rate Monitor..." : "Scanning for Heart Rate Monitor..."
         // When scanning, avoid displaying stale HR
         heartRate = 0
     }
@@ -50,9 +55,15 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         connectionState = "Connecting to \(peripheral.name ?? "device")..."
         // Persist selection
         UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: HRPrefs.lastPeripheralUUID)
+        // Reset reconnect state since we are actively attempting a connection
+        userInitiatedDisconnect = false
     }
 
     func disconnect() {
+        // Mark as user-initiated to suppress auto-reconnect
+        userInitiatedDisconnect = true
+        cancelScheduledReconnect()
+        reconnectAttempt = 0
         if let p = heartRatePeripheral {
             centralManager.cancelPeripheralConnection(p)
         }
@@ -68,7 +79,7 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     }
 
     // MARK: - Auto-reconnect
-
+    
     private func attemptAutoReconnect() {
         // Prefer reconnecting to last used if available, else scan and auto-connect to nearest/first
         if let uuidString = UserDefaults.standard.string(forKey: HRPrefs.lastPeripheralUUID),
@@ -93,6 +104,29 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
             startScan()
         }
     }
+    
+    private func scheduleReconnect() {
+        guard centralManager.state == .poweredOn else { return }
+        // backoff: 1, 2, 4, 8, capped at 16 seconds
+        reconnectAttempt = min(reconnectAttempt + 1, 5)
+        let delay = TimeInterval(1 << max(0, reconnectAttempt - 1)) // 1,2,4,8,16
+        cancelScheduledReconnect()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            if self.userInitiatedDisconnect {
+                return
+            }
+            self.attemptAutoReconnect()
+        }
+        reconnectWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        connectionState = "Reconnecting in \(Int(delay))s…"
+    }
+    
+    private func cancelScheduledReconnect() {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+    }
 
     // MARK: - CBCentralManagerDelegate
 
@@ -103,12 +137,16 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
             attemptAutoReconnect()
         case .poweredOff:
             connectionState = "Bluetooth is powered off."
+            cancelScheduledReconnect()
         case .unauthorized:
             connectionState = "Bluetooth is not authorized."
+            cancelScheduledReconnect()
         case .unsupported:
             connectionState = "Bluetooth is unsupported."
+            cancelScheduledReconnect()
         default:
             connectionState = "Bluetooth unavailable."
+            cancelScheduledReconnect()
         }
     }
 
@@ -133,13 +171,19 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         connectionState = "Connected to \(peripheral.name ?? "device")"
+        // Successful connection resets reconnect state
+        reconnectAttempt = 0
+        cancelScheduledReconnect()
+        userInitiatedDisconnect = false
         peripheral.discoverServices([CBUUID(string: "180D")])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         connectionState = "Failed to connect to \(peripheral.name ?? "device")"
-        // Try scanning again
-        startScan()
+        // Auto-reconnect unless user explicitly disconnected
+        if !userInitiatedDisconnect {
+            scheduleReconnect()
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
@@ -150,9 +194,15 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         }
         heartRate = 0
         pendingConnectIdentifier = nil
-        // Do NOT auto-resume scanning here if the disconnection was user-initiated.
-        // We cannot perfectly know here, so we choose conservative behavior: stop scanning.
-        stopScan()
+        if userInitiatedDisconnect {
+            // Respect manual disconnect: remain idle and not scanning
+            stopScan()
+            reconnectAttempt = 0
+            cancelScheduledReconnect()
+        } else {
+            // Unexpected disconnect: schedule auto-reconnect with backoff
+            scheduleReconnect()
+        }
     }
 
     // MARK: - CBPeripheralDelegate
