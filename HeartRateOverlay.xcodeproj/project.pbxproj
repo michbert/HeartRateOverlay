@@ -94,6 +94,8 @@
 			);
 			mainGroup = 42908AD32E4184B90053B56A;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 42908ADD2E4184B90053B56A /* Products */;
 			projectDirPath = "";
@@ -255,6 +257,7 @@
 				DEVELOPMENT_ASSET_PATHS = "\"HeartRateOverlay/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HeartRateOverlay/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -280,6 +283,7 @@
 				DEVELOPMENT_ASSET_PATHS = "\"HeartRateOverlay/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HeartRateOverlay/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

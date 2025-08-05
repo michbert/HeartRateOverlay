@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Run as UIElement (agent) so there is no Dock icon; menu bar item remains -->
+    <key>LSUIElement</key>
+    <string>1</string>
+
+    <!-- Bluetooth usage descriptions required for CoreBluetooth access -->
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>This app uses Bluetooth to connect to your heart rate monitor and display your pulse.</string>
+    <!-- Include PeripheralUsage for older iOS/macOS compatibility -->
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>Bluetooth access is required to discover and read data from your heart rate sensor.</string>
+
+    <!-- macOS-specific Bluetooth usage key required on recent macOS versions -->
+    <key>NSBluetoothWhileInUseUsageDescription</key>
+    <string>Bluetooth is used while the app is running to connect to your heart rate monitor.</string>
+
+    <!-- Ensure location usage keys are NOT required; CoreBluetooth classic is covered by above keys.
+         No location keys added intentionally. -->
+</dict>
+</plist>
