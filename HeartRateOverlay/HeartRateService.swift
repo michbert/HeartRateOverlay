@@ -176,6 +176,8 @@ class HeartRateService: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         let heartRateValue = parseHeartRateValue(from: data)
         DispatchQueue.main.async {
             self.heartRate = heartRateValue
+            // Feed recorder with every sample; device name if available
+            RecordingSessionController.shared.recordSample(bpm: heartRateValue, deviceName: peripheral.name)
         }
     }
 

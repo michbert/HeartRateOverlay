@@ -1,6 +1,7 @@
 
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 @main
 struct HeartOverlayRateApp: App {
@@ -19,6 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var viewModel = HeartRateViewModel()
     private var cancellables = Set<AnyCancellable>()
+    private var terminationObserver: Any?
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         // Create the window
@@ -58,6 +60,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // Bind heart rate to status item title
         bindStatusItemToHeartRate()
+
+        // Ensure graceful shutdown: flush buffers and close active session on app terminate
+        terminationObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            // RecordingSessionController handles finalization on willTerminate
+            // Force reload to capture any last persisted state if needed (noop for UI at shutdown)
+            RecordingSessionController.shared.reloadSessions()
+        }
     }
     
     private func setupStatusItem() {
@@ -90,6 +99,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         disconnectItem.isEnabled = false // disabled by default until connected
         menu.addItem(rescanItem)
         menu.addItem(disconnectItem)
+
+        // Recording toggle
+        menu.addItem(NSMenuItem.separator())
+        let toggleRecordingItem = NSMenuItem(title: "Recording: Off", action: #selector(toggleRecording), keyEquivalent: "")
+        toggleRecordingItem.target = self
+        menu.addItem(toggleRecordingItem)
+
+        // Recent Sessions submenu (up to 10)
+        let recentSessionsItem = NSMenuItem(title: "Recent Sessions", action: nil, keyEquivalent: "")
+        let sessionsSubmenu = NSMenu(title: "Recent Sessions")
+        recentSessionsItem.submenu = sessionsSubmenu
+        menu.addItem(recentSessionsItem)
         
         // Toggle overlay visibility
         menu.addItem(NSMenuItem.separator())
@@ -123,6 +144,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 statusItemLine.title = state
             }
             .store(in: &cancellables)
+
+        // Keep Recording toggle label in sync
+        viewModel.$isRecording
+            .receive(on: RunLoop.main)
+            .sink { [weak self] isRec in
+                guard let self = self, let menu = self.statusItem?.menu else { return }
+                if let item = menu.items.first(where: { $0.action == #selector(self.toggleRecording) }) {
+                    item.title = isRec ? "Recording: On" : "Recording: Off"
+                }
+            }
+            .store(in: &cancellables)
+
+        // Populate sessions submenu and keep it updated
+        observeRecentSessions(sessionsMenu: sessionsSubmenu)
     }
      
      private func bindStatusItemToHeartRate() {
@@ -178,6 +213,67 @@ class AppDelegate: NSObject, NSApplicationDelegate {
              disconnect.isEnabled = viewModel.isConnected
          }
      }
+
+     // MARK: - Sessions submenu handling
+
+     private func observeRecentSessions(sessionsMenu: NSMenu) {
+         viewModel.$recentSessions
+             .receive(on: RunLoop.main)
+             .sink { [weak self] _ in
+                 self?.rebuildSessionsMenu(sessionsMenu)
+             }
+             .store(in: &cancellables)
+     }
+
+     private func rebuildSessionsMenu(_ sessionsMenu: NSMenu) {
+         sessionsMenu.removeAllItems()
+         let sessions = Array(viewModel.recentSessions.prefix(10))
+         if sessions.isEmpty {
+             let empty = NSMenuItem(title: "No sessions yet", action: nil, keyEquivalent: "")
+             empty.isEnabled = false
+             sessionsMenu.addItem(empty)
+             return
+         }
+
+         let dateFormatter = DateFormatter()
+         dateFormatter.dateStyle = .medium
+         dateFormatter.timeStyle = .short
+
+         for session in sessions {
+             let startStr = dateFormatter.string(from: session.startTime)
+             let durMin = Int(round(session.duration / 60))
+             let avgText: String
+             if let avg = session.avgBPM {
+                 avgText = " • avg \(Int(round(avg))) bpm"
+             } else {
+                 avgText = ""
+             }
+             let title = "\(startStr) • \(durMin) min\(avgText)"
+             let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+             let perSession = NSMenu(title: title)
+
+             // Export TCX…
+             let exportItem = NSMenuItem(title: "Export TCX…", action: #selector(exportTCX(_:)), keyEquivalent: "")
+             exportItem.representedObject = session.id.uuidString
+             exportItem.target = self
+             perSession.addItem(exportItem)
+
+             // Reveal in Finder
+             let revealItem = NSMenuItem(title: "Reveal in Finder", action: #selector(revealInFinder(_:)), keyEquivalent: "")
+             revealItem.representedObject = session.id.uuidString
+             revealItem.target = self
+             perSession.addItem(revealItem)
+
+             // Delete…
+             let deleteItem = NSMenuItem(title: "Delete…", action: #selector(deleteSession(_:)), keyEquivalent: "")
+             deleteItem.representedObject = session.id.uuidString
+             deleteItem.target = self
+             perSession.addItem(deleteItem)
+
+             parent.submenu = perSession
+             sessionsMenu.addItem(parent)
+         }
+     }
      
      @objc private func connectToSelectedDevice(_ sender: NSMenuItem) {
          guard let idStr = sender.representedObject as? String else { return }
@@ -190,6 +286,83 @@ class AppDelegate: NSObject, NSApplicationDelegate {
      
      @objc private func disconnectDevice() {
          viewModel.disconnect()
+     }
+
+     @objc private func toggleRecording() {
+         viewModel.toggleRecording()
+     }
+
+     @objc private func exportTCX(_ sender: NSMenuItem) {
+         guard let idStr = sender.representedObject as? String,
+               let uuid = UUID(uuidString: idStr),
+               let session = viewModel.recentSessions.first(where: { $0.id == uuid }) else { return }
+         // Save Panel
+         let panel = NSSavePanel()
+         panel.canCreateDirectories = true
+         // Use UTType for macOS 12+; fall back to allowedFileTypes on older systems
+         if #available(macOS 12.0, *) {
+             let tcxType = UTType(filenameExtension: "tcx") ?? UTType.xml
+             panel.allowedContentTypes = [tcxType]
+         } else {
+             panel.allowedFileTypes = ["tcx"]
+         }
+         panel.nameFieldStringValue = session.suggestedFilenameTCX()
+         panel.begin { response in
+             if response == .OK, let url = panel.url {
+                 do {
+                     let data = try TCXExporter.tcxData(for: session)
+                     try data.write(to: url, options: .atomic)
+                 } catch {
+                     // Silently ignore; in a full app we should show an alert
+                 }
+             }
+         }
+     }
+
+     @objc private func revealInFinder(_ sender: NSMenuItem) {
+         guard let idStr = sender.representedObject as? String,
+               let uuid = UUID(uuidString: idStr) else { return }
+         
+         // Try to resolve exact file under Sessions dir first
+         var resolvedURL: URL?
+         if let sessionsDir = try? StorageProvider.sessionsDirectory() {
+             // Prefer exact filename pattern if we can obtain the session from view model
+             if let session = viewModel.recentSessions.first(where: { $0.id == uuid }) {
+                 let candidate = sessionsDir.appendingPathComponent(session.suggestedFilenameJson(), isDirectory: false)
+                 if FileManager.default.fileExists(atPath: candidate.path) {
+                     resolvedURL = candidate
+                 }
+             }
+         }
+         
+         // Fallback: scan known session files for first containing the UUID
+         if resolvedURL == nil {
+             resolvedURL = StorageProvider.listSessionFiles().first { $0.lastPathComponent.contains(uuid.uuidString) }
+         }
+         
+         if let url = resolvedURL {
+             NSWorkspace.shared.activateFileViewerSelecting([url])
+         } else if let sessionsDir = try? StorageProvider.sessionsDirectory() {
+             // As a last resort, open the Sessions directory
+             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: sessionsDir.path)
+         }
+     }
+
+     @objc private func deleteSession(_ sender: NSMenuItem) {
+         guard let idStr = sender.representedObject as? String,
+               let uuid = UUID(uuidString: idStr),
+               let session = viewModel.recentSessions.first(where: { $0.id == uuid }) else { return }
+         // Confirmation alert
+         let alert = NSAlert()
+         alert.messageText = "Delete Session?"
+         alert.informativeText = "This will move the session file to the Trash."
+         alert.alertStyle = .warning
+         alert.addButton(withTitle: "Delete")
+         alert.addButton(withTitle: "Cancel")
+         let resp = alert.runModal()
+         if resp == .alertFirstButtonReturn {
+             _ = viewModel.deleteSession(session)
+         }
      }
      
      @objc private func toggleOverlay() {
@@ -205,4 +378,4 @@ class AppDelegate: NSObject, NSApplicationDelegate {
      @objc private func quitApp() {
          NSApp.terminate(nil)
      }
- }
+  }

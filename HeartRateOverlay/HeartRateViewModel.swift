@@ -12,6 +12,10 @@ class HeartRateViewModel: ObservableObject {
     @Published var devices: [CBPeripheral] = []
     @Published var connectedDeviceID: String? = nil
     @Published var isConnected: Bool = false
+
+    // Recording exposure for menubar
+    @Published var isRecording: Bool = false
+    @Published var recentSessions: [RecordingSession] = []
     
     private var heartRateService = HeartRateService()
     private var cancellables = Set<AnyCancellable>()
@@ -45,6 +49,17 @@ class HeartRateViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .assign(to: \.devices, on: self)
             .store(in: &cancellables)
+
+        // Mirror recorder publications for menu UI
+        RecordingSessionController.shared.$isRecording
+            .receive(on: DispatchQueue.main)
+            .assign(to: \.isRecording, on: self)
+            .store(in: &cancellables)
+
+        RecordingSessionController.shared.$recentSessions
+            .receive(on: DispatchQueue.main)
+            .assign(to: \.recentSessions, on: self)
+            .store(in: &cancellables)
     }
     
     // MARK: - Derived values
@@ -77,5 +92,19 @@ class HeartRateViewModel: ObservableObject {
     func disconnect() {
         // Delegate disconnection to service; let service drive resulting state/HR
         heartRateService.disconnect()
+    }
+
+    // MARK: - Recording Commands
+
+    func toggleRecording() {
+        RecordingSessionController.shared.manualToggleRecording()
+    }
+
+    func deleteSession(_ s: RecordingSession) -> Bool {
+        RecordingSessionController.shared.deleteSession(s)
+    }
+
+    func reloadSessions() {
+        RecordingSessionController.shared.reloadSessions()
     }
 }
