@@ -6,11 +6,11 @@ import Combine
 struct HeartOverlayRateApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    // Do not create any default app window. Provide a Settings scene to keep the app valid.
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        Settings {
+            EmptyView()
         }
-        .windowStyle(HiddenTitleBarWindowStyle())
     }
 }
 
